@@ -1,0 +1,5 @@
+opencv-contrib-python
+ultralytics
+onnx
+onnxconverter-common
+onnxruntime

@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+
+venv/
+.venv/
+
+dataset/
+runs/
+outputs/
+*.pt
+*.onnx
+*.mp4
