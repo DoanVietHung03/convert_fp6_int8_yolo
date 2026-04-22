@@ -3,3 +3,6 @@ ultralytics
 onnx
 onnxconverter-common
 onnxruntime
+fastapi
+uvicorn
+python-multipart

@@ -45,6 +45,7 @@ create_dataset.py      Tạo dataset YOLO nhỏ từ video.mp4
 preview_dataset.py     Xem nhanh label YOLO
 train.py               Train model YOLO nhỏ và tạo best.pt
 detect.py              Test model .pt hoặc .onnx
+api_server.py          Mở HTTP API để máy khác gọi model
 export_onnx_fp16.py    Export best.pt sang ONNX FP32, rồi convert sang FP16
 export_onnx_int8.py    Quantize ONNX INT8 để giảm dung lượng cho edge
 ```
@@ -182,6 +183,117 @@ Nếu demo bị nhiễu nhiều, tăng ngưỡng confidence:
 
 ```powershell
 python detect.py --weights runs/detect/glasses_box_demo/weights/best_int8.onnx --source video.mp4 --conf 0.6
+```
+
+## 5. Mở HTTP API Cho Máy Khác Gọi
+
+File `api_server.py` tạo một API HTTP đơn giản để máy khác gửi ảnh đến và nhận
+kết quả detect dạng JSON.
+
+Chạy server:
+
+```powershell
+python api_server.py
+```
+
+Mặc định API chạy tại:
+
+```text
+http://0.0.0.0:8001
+```
+
+Trên máy khác cùng mạng LAN, thay `SERVER_IP` bằng IP của máy đang chạy API:
+
+```text
+http://SERVER_IP:8001
+```
+
+Nếu muốn chỉ định model khác:
+
+```powershell
+$env:MODEL_WEIGHTS="runs/detect/glasses_box_demo/weights/best_int8.onnx"
+python api_server.py
+```
+
+Nếu muốn đổi host/port:
+
+```powershell
+$env:API_HOST="0.0.0.0"
+$env:API_PORT="9000"
+python api_server.py
+```
+
+Các endpoint chính:
+
+```text
+GET  /health      Kiểm tra API còn sống không
+GET  /model       Xem model path và class names
+POST /detect      Gửi ảnh để detect
+GET  /docs        Giao diện Swagger tự động của FastAPI
+```
+
+Gọi API bằng `curl`:
+
+```bash
+curl -X POST "http://SERVER_IP:8000/detect?conf=0.25&imgsz=640" \
+  -F "file=@test.jpg"
+```
+
+Gọi API bằng PowerShell:
+
+```powershell
+Invoke-RestMethod `
+  -Uri "http://SERVER_IP:8000/detect?conf=0.25&imgsz=640" `
+  -Method Post `
+  -Form @{ file = Get-Item ".\test.jpg" }
+```
+
+Gọi API bằng Python từ máy khác:
+
+```python
+import requests
+
+url = "http://SERVER_IP:8000/detect"
+params = {"conf": 0.25, "imgsz": 640}
+
+with open("test.jpg", "rb") as image_file:
+    response = requests.post(
+        url,
+        params=params,
+        files={"file": image_file},
+        timeout=30,
+    )
+
+print(response.json())
+```
+
+Response mẫu:
+
+```json
+{
+  "filename": "test.jpg",
+  "image": {
+    "width": 1280,
+    "height": 720
+  },
+  "weights": "runs/detect/runs/detect/glasses_box_demo/weights/best_int8.onnx",
+  "count": 1,
+  "detections": [
+    {
+      "class_id": 0,
+      "class_name": "glasses_box",
+      "confidence": 0.89,
+      "box": {
+        "x1": 320.5,
+        "y1": 180.2,
+        "x2": 640.8,
+        "y2": 420.9,
+        "width": 320.3,
+        "height": 240.7
+      }
+    }
+  ]
+}
 ```
 
 ## File Output Nên Giữ
