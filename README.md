@@ -1,82 +1,199 @@
-# Glasses Box Detection Demo
+# Demo Chuyển Đổi Model YOLO
 
-Small YOLO object detection demo for one object class: `glasses_box`.
+Dự án này tập trung vào quy trình chuyển đổi một model YOLO đã train sang các
+định dạng phù hợp hơn cho triển khai:
 
-## Setup
+```text
+best.pt -> best.onnx -> best_fp16.onnx -> best_int8.onnx
+```
 
-```bash
+Model detect `glasses_box` chỉ là ví dụ nhỏ để tạo ra file `best.pt` dùng cho
+việc test chuyển đổi. Bạn có thể thay bằng model YOLO khác và dùng lại các script
+export trong project này.
+
+## So Sánh Kích Thước
+
+Bảng dưới đây là kích thước thực tế của model demo hiện tại:
+
+| Định dạng | File | Kích thước | Ghi chú |
+| --- | --- | ---: | --- |
+| PyTorch | `best.pt` | 5.94 MB | File model gốc sau khi train |
+| ONNX FP32 | `best.onnx` | 11.67 MB | ONNX chuẩn, thường tương thích rộng |
+| ONNX FP16 | `best_fp16.onnx` | 5.87 MB | Nhỏ hơn FP32, phù hợp GPU/edge hỗ trợ FP16 |
+| ONNX INT8 | `best_int8.onnx` | 3.21 MB | Nhỏ nhất, phù hợp edge nhưng cần kiểm tra accuracy |
+
+Kích thước có thể thay đổi nếu bạn train lại model, đổi kiến trúc YOLO, đổi
+`imgsz`, hoặc đổi cách quantize.
+
+## Cài Đặt
+
+```powershell
 pip install -r requirements.txt
 ```
 
-## 1. Create dataset from video
+Nếu dùng môi trường ảo trong project:
 
-Auto mode asks you to draw the first box, then uses an OpenCV tracker.
+```powershell
+.\venv\Scripts\activate
+pip install -r requirements.txt
+```
 
-```bash
+## Các File Chính
+
+```text
+create_dataset.py      Tạo dataset YOLO nhỏ từ video.mp4
+preview_dataset.py     Xem nhanh label YOLO
+train.py               Train model YOLO nhỏ và tạo best.pt
+detect.py              Test model .pt hoặc .onnx
+export_onnx_fp16.py    Export best.pt sang ONNX FP32, rồi convert sang FP16
+export_onnx_int8.py    Quantize ONNX INT8 để giảm dung lượng cho edge
+```
+
+## 1. Tạo Model Demo
+
+Phần này chỉ dùng để tạo một file `best.pt` mẫu.
+
+Tạo dataset từ `video.mp4`:
+
+```powershell
 python create_dataset.py --video video.mp4 --overwrite
 ```
 
-Useful options:
+Một vài tùy chọn hữu ích:
 
-```bash
+```powershell
 python create_dataset.py --every 10 --max-frames 100
 python create_dataset.py --mode manual --every 20 --max-frames 50
 python create_dataset.py --bbox 100,120,300,220
 python create_dataset.py --roi-width 800 --roi-height 600
 ```
 
-Check labels:
+Kiểm tra label:
 
-```bash
+```powershell
 python preview_dataset.py --show
 ```
 
-## 2. Train
+Train:
 
-```bash
+```powershell
 python train.py --epochs 50
 ```
 
-Best weights are saved to:
+Model sau khi train thường nằm ở:
 
 ```text
 runs/detect/glasses_box_demo/weights/best.pt
 ```
 
-## 3. Detect
+Nếu thư mục run bị lồng hoặc đổi tên, hãy truyền đúng đường dẫn `best.pt` cho các
+script export bằng `--weights`.
 
-Run on the same video:
+## 2. Export Sang ONNX FP32 Và FP16
 
-```bash
-python detect.py --source video.mp4
-```
+Dùng khi bạn cần file ONNX chuẩn hoặc bản ONNX FP16 nhỏ hơn.
 
-Run with webcam:
-
-```bash
-python detect.py --source 0 --show
-```
-
-## 4. Export ONNX FP16
-
-```bash
+```powershell
 python export_onnx_fp16.py
 ```
 
-The script uses the newest `runs/**/best.pt` if you do not pass `--weights`.
+Script sẽ:
 
-```bash
+```text
+1. tự tìm file runs/**/best.pt mới nhất nếu không truyền --weights
+2. export ra best.onnx
+3. convert tiếp sang best_fp16.onnx
+```
+
+Ví dụ truyền đường dẫn cụ thể:
+
+```powershell
 python export_onnx_fp16.py --weights runs/detect/glasses_box_demo/weights/best.pt
 ```
 
-## 5. Export ONNX INT8
+Một vài tùy chọn:
 
-Use this when the FP16 ONNX file is still too large for edge deployment.
+```powershell
+python export_onnx_fp16.py --device 0
+python export_onnx_fp16.py --imgsz 640 --opset 13
+python export_onnx_fp16.py --pure-fp16
+```
 
-```bash
+Mặc định `best_fp16.onnx` giữ input/output là FP32 để dễ tương thích runtime hơn,
+nhưng phần trọng số bên trong model được chuyển sang FP16.
+
+## 3. Export Sang ONNX INT8
+
+Dùng INT8 khi FP16 vẫn còn quá lớn cho thiết bị edge.
+
+```powershell
 python export_onnx_int8.py --reuse-onnx
 ```
 
-The script uses images in `dataset/images` for calibration and usually creates a
-smaller `best_int8.onnx` beside `best.pt`. It keeps the final YOLO output head in
-FP32 so class confidence does not get quantized to zero.
+Script sẽ:
+
+```text
+1. dùng lại best.onnx nếu file đã tồn tại
+2. dùng ảnh trong dataset/images để calibration
+3. ghi best_int8.onnx cạnh file best.pt
+```
+
+Chi tiết quan trọng: script mặc định giữ phần output head cuối của YOLO ở FP32.
+Việc này tránh lỗi phổ biến khi quantize model nhỏ, khiến confidence/class score
+bị thành toàn số 0 sau khi export INT8.
+
+Một vài tùy chọn:
+
+```powershell
+python export_onnx_int8.py --calibration-samples 64
+python export_onnx_int8.py --format qoperator
+python export_onnx_int8.py --format qdq --opset 13
+python export_onnx_int8.py --weights runs/detect/glasses_box_demo/weights/best.pt
+```
+
+Không nên dùng tùy chọn này trừ khi bạn đang thử nghiệm:
+
+```powershell
+python export_onnx_int8.py --quantize-output-head
+```
+
+Tùy chọn đó quantize mạnh hơn, nhưng có thể làm hỏng confidence score ở YOLO
+detection head.
+
+## 4. Test Model Sau Khi Chuyển Đổi
+
+Cùng một script `detect.py` có thể test `.pt`, ONNX FP32, ONNX FP16 hoặc ONNX
+INT8.
+
+```powershell
+python detect.py --weights runs/detect/glasses_box_demo/weights/best.pt --source video.mp4
+python detect.py --weights runs/detect/glasses_box_demo/weights/best.onnx --source video.mp4
+python detect.py --weights runs/detect/glasses_box_demo/weights/best_fp16.onnx --source video.mp4
+python detect.py --weights runs/detect/glasses_box_demo/weights/best_int8.onnx --source video.mp4
+```
+
+Test bằng webcam:
+
+```powershell
+python detect.py --weights runs/detect/glasses_box_demo/weights/best_int8.onnx --source 0 --show
+```
+
+Nếu demo bị nhiễu nhiều, tăng ngưỡng confidence:
+
+```powershell
+python detect.py --weights runs/detect/glasses_box_demo/weights/best_int8.onnx --source video.mp4 --conf 0.6
+```
+
+## File Output Nên Giữ
+
+Trong thư mục `weights`, các file quan trọng là:
+
+```text
+best.pt          Model PyTorch gốc sau khi train
+best.onnx        Bản ONNX FP32
+best_fp16.onnx   Bản ONNX FP16
+best_int8.onnx   Bản ONNX INT8 để test edge
+```
+
+Các file INT8 thử nghiệm khác có thể xóa nếu không còn dùng. Trước khi triển khai
+thật, luôn test lại model INT8 trên ảnh hoặc video gần với môi trường thực tế.
